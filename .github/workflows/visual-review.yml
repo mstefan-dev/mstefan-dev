@@ -2,10 +2,10 @@ name: Visual review
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 concurrency:
-  group: visual-review-${{ github.event.action == 'edited' && !github.event.changes.base && github.run_id || github.event.pull_request.number }}
+  group: visual-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:
@@ -20,7 +20,6 @@ jobs:
       contents: read
       statuses: read
     name: Classify UI impact
-    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.classify.outputs.run }}
@@ -119,6 +118,7 @@ jobs:
           pnpm test:workshop "${args[@]}"
 
       - name: Package current-head evidence
+        id: package
         if: always()
         env:
           VISUAL_REVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -126,18 +126,6 @@ jobs:
           VISUAL_REVIEW_PR_NUMBER: ${{ github.event.pull_request.number }}
           VISUAL_REVIEW_SOURCE: isolated-production-fixture-private-offline
         run: node scripts/visual-review/package-evidence.mjs
-
-      - name: Upload visual-review evidence
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: visual-review-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-          path: |
-            .artifacts/playwright/evidence/metadata.json
-            .artifacts/playwright/test-results/**/*.png
-            .artifacts/playwright/workshop/**/*.png
-          if-no-files-found: error
-          retention-days: 14
 
       - name: Upload original captures and diagnostics separately
         if: always()
@@ -167,10 +155,22 @@ jobs:
         if: always() && (steps.review.outcome != 'success' || steps.workshop.outcome != 'success')
         run: exit 1
 
+      - name: Upload visual-review evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ (job.status != 'success' || steps.review.outcome != 'success' || steps.workshop.outcome != 'success' || steps.package.outcome != 'success') && format('diagnostic-{0}-', github.run_attempt) || '' }}visual-review-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: |
+            .artifacts/playwright/evidence/metadata.json
+            .artifacts/playwright/test-results/**/*.png
+            .artifacts/playwright/workshop/**/*.png
+          if-no-files-found: error
+          retention-days: 14
+
   gate:
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Visual review gate (text edit)' || 'Visual review gate' }}
+    name: Visual review gate
     needs: [classify, playwright]
-    if: always() && (github.event.action != 'edited' || github.event.changes.base)
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Resolve the visual-review result
