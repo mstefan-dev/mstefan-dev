@@ -43,3 +43,13 @@ test('text edits leave running reviews alone and never start downstream review j
     assert.ok(job(file, id).includes('    concurrency:'));
   }
 });
+
+test('incomplete attempts keep diagnostics out of the exact-head review bundle', () => {
+  const producer = job('visual-review', 'playwright');
+  const bundle = producer.split('      - name: Upload visual-review evidence\n')[1].split('      - name:')[0];
+  assert.ok(producer.includes('id: package'));
+  assert.ok(producer.indexOf('Upload visual-review evidence') > producer.lastIndexOf('Preserve the Playwright result'));
+  assert.ok(bundle.includes('if: always()'));
+  assert.ok(bundle.includes("steps.review.outcome != 'success' || steps.workshop.outcome != 'success' || steps.package.outcome != 'success'"));
+  assert.ok(bundle.includes("format('diagnostic-{0}-', github.run_attempt) || '' }}visual-review-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}"));
+});
